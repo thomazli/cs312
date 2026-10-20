@@ -1,6 +1,8 @@
 """P1(c) target experiments; P1(a,b) source sweeps are supplied."""
 import argparse
+import json
 import math
+from pathlib import Path
 
 EXPERIMENT_KEY = 'a2-p1-D4915m'
 LEARNING_RATES = (.0015, .003, .006)
@@ -22,13 +24,27 @@ def main(argv=None):
     parser.add_argument('--predicted-lrs', type=float, nargs=2, required=True,
                         metavar=('ALL_SIX', 'LARGER_THREE'))
     parser.add_argument('--execute', action='store_true', help='Submit the target runs to Modal.')
+    parser.add_argument('--max-parallel-runs', type=int, default=2,
+                        help='Maximum concurrent GPU runs (default: 2).')
+    parser.add_argument('--job-manifest', type=Path,
+                        help='Save submitted job IDs and learning rates as JSON.')
     args = parser.parse_args(argv)
+    if args.max_parallel_runs < 1:
+        parser.error('--max-parallel-runs must be positive')
     configs = runs(args.predicted_lrs)
     for c in configs:
         print(f'tokens={TARGET_TOKENS} lr={c.learning_rate:g} wd={c.weight_decay:g}')
     if args.execute:
         from experiments.a2.modal_launcher import launch_training_jobs
-        launch_training_jobs(configs)
+        jobs = launch_training_jobs(configs, max_parallel_runs=args.max_parallel_runs)
+        if args.job_manifest:
+            args.job_manifest.parent.mkdir(parents=True, exist_ok=True)
+            args.job_manifest.write_text(json.dumps({
+                'target_tokens': TARGET_TOKENS,
+                'predicted_lrs': args.predicted_lrs,
+                'jobs': [dict(job, learning_rate=configs[job['job_index']].learning_rate)
+                         for job in jobs],
+            }, indent=2) + '\n')
     else:
         print('Preview only. Add --execute to train these target configurations.')
 

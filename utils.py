@@ -15,8 +15,8 @@ from model_config import validate_precision
 REPO_ROOT = Path(__file__).resolve().parent
 
 # Student-facing configuration. Most students only edit these three lines.
-CONFIG_MODAL_ENVIRONMENT = "YOUR_MODAL_ENVIRONMENT"
-CONFIG_WANDB_ENTITY = "YOUR_WANDB_USERNAME_OR_TEAM"
+CONFIG_MODAL_ENVIRONMENT = "cs312-lizx"
+CONFIG_WANDB_ENTITY = "thomazli"
 CONFIG_WANDB_PROJECT = "assignments"
 
 # Non-Modal users only: advanced local path overrides.
@@ -128,7 +128,8 @@ def default_local_user_config(user):
         default=f"{scratch_root}/ckpts",
     )
     return UserConfig(
-        wandb_entity=config_str("CONFIG_WANDB_ENTITY", "WANDB_ENTITY", default=user),
+        wandb_entity=config_str("CONFIG_WANDB_ENTITY",
+                                "WANDB_ENTITY", default=user),
         wandb_project=config_str(
             "CONFIG_WANDB_PROJECT",
             "WANDB_PROJECT",
@@ -241,7 +242,8 @@ class LazyBatches:
         if idx < 0 or idx >= self.num_batches:
             raise IndexError(idx)
         start = idx * self.batch_size
-        batch_input_ids = self.dataset[start : start + self.batch_size]["input_ids"]
+        batch_input_ids = self.dataset[start: start +
+                                       self.batch_size]["input_ids"]
         return torch.as_tensor(batch_input_ids, dtype=torch.long)
 
     def __iter__(self):
