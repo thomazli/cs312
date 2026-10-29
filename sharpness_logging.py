@@ -125,8 +125,7 @@ class SharpnessLogger:
                 for label, share in op.mass(vector).items():
                     stats[f"mass_{label}{suffix}"] = share
                 stats[f"eta_lambda{suffix}"] = lr * value
-                if suffix == "":
-                    stats["residual"] = residual
+                stats[f"residual{suffix}"] = residual
         print("SHARPNESS step=%d lr=%.6g train_loss=%.5f " % (ctx.step, lr, float(ctx.loss))
               + " ".join(f"{k}={v:.6g}" for k, v in stats.items()), flush=True)
         return {f"sharpness/{k}": v for k, v in stats.items()}

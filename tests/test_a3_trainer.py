@@ -146,6 +146,20 @@ class TrainerTests(unittest.TestCase):
         self.assertAlmostEqual(same["ensemble"], same["interpolation"][0], places=5)
         self.assertLess(row["ensemble"], max(row["interpolation"][0], row["interpolation"][-1]))
 
+    def test_offline_metrics_include_applied_lr_and_ema(self):
+        records = []
+        config = replace(self.config, ema_decays=(0.5,), stop_at_step=4)
+        with patch("torch.cuda.device_count", return_value=0):
+            train(config, metrics_callback=records.append)
+        updates = [r for r in records if "train_loss" in r]
+        self.assertEqual([r["completed_steps"] for r in updates], [1, 2, 3, 4])
+        # The first update uses LR zero, before scheduler.step advances warmup.
+        self.assertEqual(updates[0]["learning_rate_applied"], 0.0)
+        self.assertAlmostEqual(updates[1]["learning_rate_applied"], .001)
+        evaluations = [r for r in records if "val_loss" in r]
+        self.assertEqual(evaluations[-1]["completed_steps"], 4)
+        self.assertIn("val_ema0.5_loss", evaluations[-1])
+
     def test_resume_restores_ema_and_batch_order(self):
         config = replace(self.config, keep_checkpoint_steps=(5,),
                          ema_decays=(0.5, 0.9), batch_order_seed=3,
@@ -163,6 +177,28 @@ class TrainerTests(unittest.TestCase):
         for decay, values in expected["ema_state"].items():
             for a, b in zip(actual["ema_state"][decay], values):
                 torch.testing.assert_close(a, b, rtol=0, atol=0)
+
+    def test_offline_sharpness_and_coordinate_equivalence(self):
+        from metric_logging import AFTER_BACKWARD, MetricLogger
+        from sharpness_logging import SharpnessLogger
+        config = replace(self.config, stop_at_step=4,
+                         metric_loggers=(MetricLogger(AFTER_BACKWARD,
+                             SharpnessLogger(every=1, cold_steps=8, warm_steps=4)),))
+        records = []
+        with patch('torch.cuda.device_count', return_value=0):
+            baseline = train(config, metrics_callback=records.append)
+        self.assertEqual(sum('logging/sharpness/lambda_max' in r for r in records), 4)
+        coordinate = replace(config, metric_loggers=(),
+            run_name_suffix='coordinate-equivalence-test',
+            model_builder='experiments.a3_optimization.coordinate_model:CoordinateLM',
+            model_builder_kwargs={'head_gain': 4.0})
+        with patch('torch.cuda.device_count', return_value=0):
+            changed = train(coordinate, metrics_callback=lambda row: None)
+        # Compare actual training predictions, including clipping and AdamW decay.
+        tokens = torch.tensor([[1,2,3,4,5,6,7,8]])
+        torch.testing.assert_close(baseline(tokens), changed(tokens), rtol=2e-5, atol=2e-6)
+        torch.testing.assert_close(baseline.lm_head.weight, changed.lm_head.weight * 4,
+                                   rtol=2e-5, atol=2e-6)
 
     def test_sharpness_logger_runs_in_training_loop(self):
         from metric_logging import AFTER_BACKWARD, MetricLogger

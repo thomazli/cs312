@@ -22,7 +22,6 @@ import torch
 
 import train as train_module
 from model_config import LMConfig
-from sharpness_logging import heldout_rows
 from train import TrainConfig, build_model, training_run_name
 from utils import MODEL_DIR
 
@@ -106,6 +105,7 @@ def build_optimizer(model, config):
 
 @cache
 def _probe_rows():
+    from sharpness_logging import heldout_rows
     return heldout_rows(TrainConfig())
 
 

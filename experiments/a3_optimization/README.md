@@ -26,11 +26,66 @@ uv run python -m experiments.a3_optimization.p1_mode_connectivity branches
 uv run python -m experiments.a3_optimization.p1_mode_connectivity measure
 ```
 
+To run these dependencies automatically and generate figures and an HTML report:
+
+```bash
+uv run python -m experiments.a3_optimization.check_p1
+uv run python -m experiments.a3_optimization.run_p1 --ablations
+```
+
+`check_p1` runs the trainer/connectivity tests on a Modal CPU worker using the
+repository's pinned dependencies. `run_p1` launches up to four H100 training
+workers at once, waits for prefix and branch completion, and evaluates all 30
+baseline cells. `--ablations` adds half-LR, double-batch, and linear-schedule
+comparisons on selected cells. The double-batch comparisons halve update
+coordinates to match baseline token counts. Experiment logging goes directly to
+files, with W&B disabled. Configure Modal as described in the setup guide, or set
+`DL_ALCHEMY_MODAL_ENVIRONMENT` before running.
+
+Job manifests and measurements are saved under `results/p1/`; rerunning reuses
+recorded jobs and completed measurements. Figures (PNG/PDF), a measurement CSV,
+and `report.html` are written there. To regenerate figures from existing data:
+
+```bash
+uv run python -m experiments.a3_optimization.plot_p1
+```
+
 Problems 2 and 3 submit detached training jobs:
 
 ```bash
 uv run python -m experiments.a3_optimization.p2_river_valley
 uv run python -m experiments.a3_optimization.p3_edge_of_stability
+```
+
+For the complete Problem 2 comparisons with file logging and a local report:
+
+```bash
+uv run python -m experiments.a3_optimization.run_p2
+```
+
+This submits up to four H100 workers, saves job IDs, and collects results under
+`results/p2/`. It compares the four starter schedules with EMA decays
+`0.9, 0.99, 0.999`, four dip/rewarmup interventions, and the fixed inverse-square-root
+and SGDR schedules at 2,350, 4,700, and 9,375 updates. Budget-specific linear,
+cosine, and WSD references use fractional epochs over the same training subset.
+Short-budget linear references and the best central-LR full-budget schedule also
+check peak LRs `0.0015` and `0.006`. There are 22 runs in total.
+
+The runner uses `train(config, metrics_callback=...)` to persist train loss,
+the learning rate actually used for each update, validation loss, and EMA losses
+without W&B. Remote histories and final results are retained on the user Volume
+under `/a3-p2/`. Rerunning reuses the saved job manifests and completed files.
+To rebuild the PNG/PDF figures, CSV, and HTML report from collected results:
+
+```bash
+uv run python -m experiments.a3_optimization.plot_p2
+```
+
+To fetch finished runs and refresh a preliminary report without waiting for the
+remaining jobs or submitting new work, run:
+
+```bash
+uv run python -m experiments.a3_optimization.run_p2 --status
 ```
 
 Problem 4 has separate measurement/training stages, listed at the top of its
@@ -48,6 +103,37 @@ Modal Volume and fetches them into `results/` in this directory. Those outputs
 and plots are ignored by Git and excluded from Modal source uploads.
 
 ## Training Controls
+
+Problems 3 and 4 can be launched, recorded, and plotted together:
+
+```bash
+uv run python -m experiments.a3_optimization.run_p34
+uv run python -m experiments.a3_optimization.run_p34 --status
+```
+
+The first command verifies the supplied checkpoints and runs all numerical checks
+before submitting work. It submits 22 Problem 3 runs (the three full-batch cases,
+the minibatch baseline, and 18 one-variable changes) and 27 initial Problem 4 calls.
+The latter include 13 checkpoint studies, four prediction-preserving rescalings,
+six projected continuations, and four coordinate-training runs. Four dependent
+final-curvature studies launch after their training completes: 53 calls in total.
+All Hessian probes use the prescribed 64 held-out rows. The random-partition
+baselines match the real block cardinalities; spectra use four Lanczos runs at
+the four prescribed checkpoints, and every checkpoint includes trace-square probes.
+
+Jobs are detached; manifests are in `results/p34_jobs.json`. Histories and results
+are also retained on the writable Modal Volume under `/a3-p34/`. The collector
+refreshes `results/p3/report.html` and `results/p4/report.html` as calls finish,
+including CSV/JSON summaries and PNG/PDF figures. `--status` fetches completed
+calls without waiting or launching work. `--watch` resumes collection and starts
+the dependent measurements as their training finishes; it does not repeat preflight
+or resubmit the initial sweep.
+
+Problem 4's training-time intervention uses `coordinate_model.CoordinateLM` and
+`CoordinateAdamW`: the head is stored as `theta = W / gain`, while prediction,
+Adam moments, clipping, decay, and updates use the physical weights `W`. This is
+a controlled change of parameter coordinates, not a claim of better optimization.
+The numerical preflight verifies agreement of the resulting training predictions.
 
 - `fork_from_run` and `fork_from_step`: load another run's kept checkpoint,
   including optimizer and RNG state, while keeping the new config's optimizer
@@ -67,7 +153,7 @@ and plots are ignored by Git and excluded from Modal source uploads.
 - `embedding_init_scale`: multiply the initialized input embedding weights.
 
 Sharpness logging uses FP32 model weights (`precision="mp"` or `"fp32"`) and
-requires `wandb_online=True`, like other custom loggers. The batch probe requires
+requires `wandb_online=True` or a `train(..., metrics_callback=...)` sink. The batch probe requires
 one microbatch. The held-out probe uses 64 rows outside the default 600,000-row
 training subset and rejects a training subset that overlaps it.
 
