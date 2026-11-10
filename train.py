@@ -572,13 +572,13 @@ def select_train_sequences(train_dataset, config):
     return train_dataset.select(range(num_train_sequences))
 
 
-def train(config):
+def train(config, *, metrics_callback=None):
     train_start_time = time.perf_counter()
     config = checked_train_config(config)
     configure_deterministic_training(config.deterministic)
     metric_loggers = LoggerManager(
         config.metric_loggers,
-        enabled=config.wandb_online,
+        enabled=config.wandb_online or metrics_callback is not None,
     )
 
     train_dataset, val_dataset = load_train_and_val_datasets(config)
@@ -795,6 +795,7 @@ def train(config):
         with checkpointer.capture_interrupts() as interrupt_state:
             for step in range(start_step, end_step):
                 step_start_time = time.perf_counter()
+                applied_learning_rate = scheduler.get_last_lr()[0]
                 current_loss_tensor = None
                 for micro_batch in range(config.num_micro_batches):
                     batch_idx = (step * config.num_micro_batches + micro_batch) % len(
@@ -847,10 +848,10 @@ def train(config):
 
                 is_eval_step = (step + 1) % eval_steps == 0 or step == end_step - 1
                 current_loss = None
-                if config.wandb_online or is_eval_step:
+                if config.wandb_online or metrics_callback is not None or is_eval_step:
                     current_loss = current_loss_tensor.item()
 
-                if config.wandb_online:
+                if config.wandb_online or metrics_callback is not None:
                     train_logger_stats.update(
                         metric_loggers.collect(
                             AFTER_TRAIN_STEP,
@@ -866,6 +867,11 @@ def train(config):
                             ),
                         )
                     )
+                if metrics_callback is not None:
+                    metrics_callback({"optimizer_step": step, "completed_steps": completed_steps,
+                                      "train_loss": current_loss, "learning_rate_applied": applied_learning_rate,
+                                      **train_logger_stats})
+                if config.wandb_online:
                     wandb.log(
                         {
                             "optimizer_step": step,
@@ -927,6 +933,8 @@ def train(config):
                         )
                     )
                     print(print_str)
+                    if metrics_callback is not None:
+                        metrics_callback({"optimizer_step": step, "completed_steps": completed_steps, **stats})
                     if config.wandb_online:
                         wandb.log({"optimizer_step": step, **stats})
 

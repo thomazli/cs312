@@ -27,7 +27,13 @@ def attention_summary(q, k):
     scores = q[:, :, query].float() @ k.float().transpose(-1, -2) / math.sqrt(q.shape[-1])
     p = scores.masked_fill(keys[None] > query[:, None], -torch.inf).softmax(-1)
     self_mass = p.gather(-1, query[None, None, :, None].expand(*p.shape[:-1], 1)).squeeze(-1)
+    uniform=(keys[None,:]<=query[:,None]).float()/(query[:,None]+1)
+    lag=query[:,None]-keys[None,:]
+    lag_bins={f'{lo}_{hi}':(p*((lag>=lo)&(lag<hi))).sum(-1).mean((0,2)).tolist()
+              for lo,hi in ((0,1),(1,16),(16,64),(64,256),(256,length+1))}
     return dict(query_positions=query.tolist(), first_mass=p[..., 0].mean(0).tolist(),
+                mean_key_mass=p.mean((0,2)).tolist(), uniform_key_mass=uniform.mean(0).tolist(),
+                lag_bin_mass=lag_bins,
                 self_mass=self_mass.mean(0).tolist(), uniform_first_self=(1/(query.float()+1)).tolist(),
                 mean_lag=(p*(query[:, None]-keys[None])).sum(-1).mean(0).tolist())
 

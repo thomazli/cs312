@@ -1,5 +1,26 @@
 # Assignment 4: depth and time
 
+## Recorded assignment study
+
+The complete file-logged study is launched with
+`python -m experiments.a4_stability.run_assignment --launch --watch`.
+It first runs numerical checks and full-size GPU smoke tests, then submits 77
+initial full-budget runs: 48 depth-mixing runs, 27 temporal-update runs, and two
+public-sweep LR-boundary checks. Boundary winners receive at most one additional
+rate on each side. Supplied P1/P2 sweeps are reused.
+
+`--watch` resumes collection and dependent probes; `--status` only fetches ready
+results. The selected checkpoint for every architecture is probed at seed-42
+initialization, update 100, and completion on the same four validation rows.
+Paired context tests use 256 fixed targets. The default module RMS logger remains
+enabled through the trainer's optional `metrics_callback` even with W&B off.
+
+Results, job IDs, histories, tests, CSV, full-size diagnostic plots, an HTML
+dashboard, and `assignment4_report.pdf` are saved under `results/` here. Rebuild
+the report with `python -m experiments.a4_stability.report_assignment` (requires
+NumPy, Matplotlib, and `pdflatex`). The PDF labels missing evidence and is rebuilt
+by the collector as calls finish. `explorations.py` specifies every added equation.
+
 Start with the repository [setup guide](../../README.md). Commands run from the
 repository root and use your usual data, W&B settings, and Modal environment.
 

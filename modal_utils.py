@@ -95,6 +95,7 @@ IGNORED_SOURCE_PARTS = {
     "wandb",
 }
 IGNORED_SOURCE_NAMES = {
+    ".DS_Store",
     ".env",
     ".wandb.secret.env",
 }
