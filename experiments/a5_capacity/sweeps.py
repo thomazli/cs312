@@ -57,7 +57,7 @@ def config(name='dense', lr=.003, *, depth=8, width=None, **overrides):
     return replace(cfg, **overrides)
 
 
-def train(config):
+def train(config, **kwargs):
     """Install the model's update hook without changing the shared trainer."""
     import train as native
     switching = config.model_builder_kwargs.get('switch_step') is not None
@@ -98,7 +98,7 @@ def train(config):
         return optimizer
     native.build_optimizer = build
     try:
-        return native.train(config)
+        return native.train(config, **kwargs)
     finally:
         native.build_optimizer = original
         for hook in hooks:

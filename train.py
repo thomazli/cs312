@@ -572,7 +572,7 @@ def select_train_sequences(train_dataset, config):
     return train_dataset.select(range(num_train_sequences))
 
 
-def train(config):
+def train(config, *, metrics_callback=None):
     train_start_time = time.perf_counter()
     config = checked_train_config(config)
     configure_deterministic_training(config.deterministic)
@@ -927,6 +927,13 @@ def train(config):
                         )
                     )
                     print(print_str)
+                    if metrics_callback is not None:
+                        metrics_callback({
+                            "completed_steps": completed_steps,
+                            "train_loss": current_loss,
+                            "learning_rate": scheduler.get_last_lr()[0],
+                            **stats,
+                        })
                     if config.wandb_online:
                         wandb.log({"optimizer_step": step, **stats})
 
