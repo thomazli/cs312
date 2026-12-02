@@ -15,3 +15,5 @@ slurmjobs/
 .wandb.secret.env
 .venv/
 wandb/
+
+.DS_Store

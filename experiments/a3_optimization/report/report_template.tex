@@ -1,0 +1,418 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.65in,headheight=15pt,footskip=23pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,array,amsmath,amssymb,xcolor,enumitem,fancyhdr}
+\usepackage[colorlinks=true,linkcolor=teal,urlcolor=teal]{hyperref}
+\usepackage[most]{tcolorbox}
+\definecolor{ink}{HTML}{19394B}
+\definecolor{accent}{HTML}{176487}
+\definecolor{pale}{HTML}{EDF4F7}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small\textcolor{ink}{CS 312 \(\cdot\) Assignment 3: Optimization 2}}
+\rhead{\small Experimental report}\cfoot{\small\thepage}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlist[itemize]{leftmargin=1.3em,itemsep=3pt,topsep=3pt}
+\setlength{\tabcolsep}{5pt}
+\hypersetup{pdftitle={Assignment 3: Optimization 2 -- Experimental Report},
+ pdfsubject={Empirical answers, graphs, and mental models for Problems 1--4}}
+\newcommand{\page}[2]{\clearpage{\color{accent}\small\textbf{#1}}\par
+ {\LARGE\bfseries\color{ink}#2}\par\vspace{5pt}}
+\newcommand{\fig}[3]{\begin{center}\includegraphics[width=\linewidth,height=#2,keepaspectratio]{#1}\par
+ \vspace{3pt}{\footnotesize\color{ink}#3}\end{center}}
+\newcommand{\note}[2]{\begin{tcolorbox}[colback=pale,colframe=pale,boxrule=0pt,arc=2pt,left=8pt,right=8pt,top=5pt,bottom=5pt]
+ \textbf{\color{ink}#1.} #2\end{tcolorbox}}
+\newcommand{\src}[1]{{\footnotesize\color{gray}Data: \texttt{#1}.}\par}
+\newcommand{\lam}{\lambda_{\max}}
+\newcommand{\lpre}{\lambda_{\max}^{\mathrm{pre}}}
+\begin{document}
+{\small\color{accent}\textbf{CS 312 \(\cdot\) EXPERIMENTAL REPORT}}\par
+{\Huge\bfseries\color{ink}Optimization 2}\par
+{\Large Mode connectivity, river-valley dynamics,\\edge of stability, and the Hessian}\par
+\vspace{8pt}
+\textbf{Data snapshot:} <<DATE>>. Organized by the parts of the original assignment; 20 pages including references.
+
+\note{Central finding}{Optimization diagnostics describe different things. Connectivity measures whether two solutions can be mixed; averaging and cooldown reduce motion around a trajectory; stability depends on the optimizer's effective step; and raw Hessian sharpness depends on parameter coordinates. None alone is a substitute for validation loss.}
+
+\textbf{Experimental setting.}
+The main recipe is the course depth-8 transformer (34.6M parameters), next-token prediction on DCLM-style sequences of length 1,024, with 600,000 training sequences and 1,000 validation sequences. One standard update processes 64 sequences, or 65,536 token positions; 9,375 updates process 614.4M positions. Loss is negative log-likelihood in nats per predicted token; lower is better.
+Unless changed below: AdamW, peak LR 0.003, $(\beta_1,\beta_2)=(0.9,0.95)$, weight decay 0.1, gradient-norm clipping at 1, untied input/output embeddings, QK normalization, model/data seed 42.
+
+\begin{center}\small
+\begin{tabular}{p{.14\linewidth}p{.49\linewidth}p{.27\linewidth}}\toprule
+Part & Evidence in this snapshot & Location\\\midrule
+1(a--d) & All 30 fork cells and 18 selected ablation cells & pp.\ 2--5\\
+2(a--d) & All 22 schedule, EMA, dip, and budget runs & pp.\ 6--9\\
+3(a--c) & All 22 full-batch/minibatch runs & pp.\ 10--13\\
+4(a) & All 13 checkpoints; spectra at four prescribed stages & pp.\ 14--16\\
+4(b) & Four manual rescalings, four training runs, <<CURVATURECOUNT>>/4 final training-curvature probes & pp.\ 17--18\\
+4(c) & <<CONTINUATIONCOUNT>>/6 complete continuation results & p.\ 19\\\bottomrule
+\end{tabular}\end{center}
+
+\textbf{Comparison rules.}
+Problems 1 and 3 intentionally stop earlier or reuse a tiny training set; their absolute losses should not be ranked against the 614M-token recipe. Problem 4 Hessians use the fixed 64 held-out training-source rows, FP32, and TF32 disabled. Its continuation validation uses only 64 validation rows, whereas its quality target uses all 1,000.
+
+\textbf{Evidence and limits.}
+Results are single-seed measurements, with no independent-seed uncertainty estimates. Hutchinson error bars reflect probe variability, not training variability. Small eigenpair residuals indicate numerical agreement with an eigenpair, not proof that all larger eigenvalues were found. Thirty-six numerical/training checks passed before Problems 3--4. Pending results are identified where they affect an answer.
+
+\textbf{Scope.}
+This report answers the required Problems 1--4 using the saved experiments. Optional Problem 5 was not run. The source assignment is \texttt{a3\_optimization2.pdf}; data, plotting code, and a hashed source manifest accompany the PDF.
+
+\page{PROBLEM 1(a)}{Shared history and prediction ensembles}
+\textbf{Comparison.}
+Train a common prefix for $x\in\{0,50,100,250,500,1000\}$ updates, copy both weights and optimizer state, and continue two branches for $y\in\{25,50,100,250,500\}$ updates with different batch orders. Both use the same initialized model and data distribution. At $x=0$, branches still share initialization; this is not a comparison of independently initialized networks. The LR is constant after the original warmup.
+
+The prediction ensemble averages probabilities, $p_{\rm ens}=(p_A+p_B)/2$, before computing NLL. Averaging logits would be a different experiment.
+\fig{../results/p1/loss_grid.pdf}{5.15in}{Endpoints A/B, probability ensemble, and weight midpoint on the same grid and color scale. Each endpoint has trained for $x+y$ updates.}
+
+\textbf{Empirical answer.}
+The ensemble beats the better endpoint in all 30 cells, with a mean gain of 0.08763 over the mean endpoint loss. The lowest baseline endpoint mean is 3.37903 at $(1000,500)$; the ensemble there reaches 3.29996. More total training generally lowers the losses, so movement across this grid combines shared-history effects with training-budget effects.
+
+\note{Intuition: average predictions to hedge errors}{For each target token, convexity of $-\log$ makes ensemble NLL no worse than the average endpoint NLL. Beating the \emph{better} endpoint is an empirical result, not the same guarantee. The ensemble can work even when directly mixing the weights fails.}
+\src{results/p1/measurements.csv; baseline/measurements.json}
+
+\page{PROBLEM 1(b)}{When weight averaging works}
+The midpoint barrier is $B=L((\theta_A+\theta_B)/2)-(L_A+L_B)/2$. Use the assignment's rule $B\leq0.01$. All 30 endpoint and midpoint measurements are below; the heatmap marks passing cells.
+\fig{../results/p1/barrier_grid.pdf}{2.7in}{Left: midpoint barrier and passing cells. Right: ensemble improvement over mean endpoint loss.}
+<<P1TABLE>>
+
+\textbf{Empirical answer.}
+Weight averaging passes in \textbf{26/30} cells. The failures are $(0,250)$, $(0,500)$, $(50,500)$, and $(100,500)$. All tested cells with $x\geq250$ pass. The worst barrier is $+0.61806$ at $(0,500)$; the best is $-0.10876$ at $(50,50)$. Midpoints beat the better endpoint in 25/30 cells and beat the ensemble in 16/30.
+
+\note{Intuition: shared history aligns the representation}{At the same 500-update endpoint budget, $(0,500)$ has $B=+0.61806$, while $(250,250)$ has $B=-0.08012$. This supports a shared-history explanation beyond merely ``older models average better.'' Passing this local test does not prove global convexity or eliminate other minima.}
+\src{results/p1/measurements.csv}
+
+\page{PROBLEM 1(c)}{Interpolation reveals the path between models}
+\textbf{Comparison.}
+Evaluate $\theta(\alpha)=(1-\alpha)\theta_A+\alpha\theta_B$ at
+$\alpha\in\{0,.25,.5,.75,1\}$. The gray chord is the interpolation of endpoint \emph{losses}; the orange horizontal line is the probability ensemble's loss.
+\fig{../results/p1/interpolation_curves.pdf}{4.9in}{Representative early, late, near-threshold, and extreme-barrier cases. The five markers in each panel are actual evaluations.}
+
+\textbf{Empirical answer.}
+Long independent branch trajectories can create an arch above both endpoints: $(0,500)$ is the clear failure. With a shared prefix, curves often dip below the endpoint chord, so a single midpoint model can improve on both branches. At $(1000,500)$ the midpoint is 3.29529, slightly better than the ensemble's 3.29996.
+
+Among the 30 cells, none passed the midpoint test while failing the corresponding $0.01$ barrier test at another \emph{sampled} interpolation point. This agreement supports the midpoint as a useful screen here. Five samples cannot exclude a narrow peak between samples or describe a nonlinear path outside the segment.
+
+\note{Intuition: ask whether the straight path is safe}{A prediction ensemble mixes two functions. Weight interpolation moves through new functions whose behavior is not guaranteed by the endpoints. A low-loss straight segment is stronger evidence for compatible representations than two similarly good endpoint scores.}
+\textbf{Practical implication.}
+Before deploying weight averaging, inspect intermediate coefficients as well as the midpoint, especially for long-separated or independently initialized models.
+\src{results/p1/baseline/measurements.json}
+
+\page{PROBLEM 1(d)}{Which training choices change connectivity?}
+\textbf{Interventions.}
+On six representative cells per intervention, halve LR to 0.0015, double batch size to 128, or replace constant LR with linear decay. The doubled-batch comparison halves prefix and branch update counts to match training tokens. It consequently has fewer optimization updates.
+\fig{../results/p1/training_choices.pdf}{4.0in}{Selected interventions relative to the baseline; the batch-size comparison matches tokens. The six cells differ slightly by intervention, so group means are not a common-grid causal ranking.}
+
+\begin{center}\small
+\begin{tabular}{lrrr}\toprule
+Matched case at baseline $(0,500)$ & Barrier & Change in barrier & Change in endpoint mean\\\midrule
+Baseline & 0.61806 & --- & ---\\
+Half LR & 0.29178 & $-0.32628$ & $+0.04008$\\
+Double batch (250 updates) & 0.35317 & $-0.26489$ & $+0.37161$\\
+Linear decay & 0.65754 & $+0.03949$ & $-0.00125$\\\bottomrule
+\end{tabular}\end{center}
+
+\textbf{Empirical answer.}
+Lower LR and larger batches reduce the worst independent-branch barrier, but neither makes that cell pass. Each intervention passes 5/6 selected cells, exactly the count in its matched baseline cells. Shared-prefix cases remain connected. Linear decay has mixed, generally smaller effects here; branches finish at most 1,500 of the schedule's 9,375 updates, so this does not test a full end-of-training cooldown.
+
+\note{Intuition: less wandering can preserve alignment}{Smaller steps or less minibatch noise can reduce branch separation. However, smaller barriers need not mean better learning: the larger-batch independent run has a substantially worse endpoint loss at equal tokens. Connectivity and prediction quality are separate axes.}
+\textbf{Further tests.}
+Repeat across initialization and branch seeds; compare equal tokens \emph{and} equal updates; jointly tune batch size and LR; compare full-horizon cooldowns; and test whether reinitializing optimizer state at the fork changes connectivity. These would distinguish representation alignment, update-count effects, and optimizer memory.
+\src{results/p1/summary.json; measurements.csv}
+
+\page{PROBLEM 2(a)}{Learning-rate schedules shape the loss}
+\textbf{Comparison.}
+Train constant-after-warmup, linear, cosine, and WSD with a final 20\% decay, at the same 614.4M-token budget. Peak LR is 0.003; the best central-LR schedule also receives 0.0015 and 0.006 checks.
+\fig{../results/p2/schedules.pdf}{3.25in}{Applied LR, training loss, and validation loss versus tokens. Final comparisons are made at the same token count.}
+<<SCHEDULETABLE>>
+
+\textbf{Empirical answer.}
+Linear at 0.003 gives the best tested raw validation loss, \textbf{2.92792}, and is the reference for part (b). Cosine is close at 2.93289; WSD reaches 2.93709; constant LR finishes much higher at 3.10062. Reducing or doubling linear's peak LR worsens its final result, so its central LR is not an obviously bad setting. Other schedules have not received equally extensive LR tuning.
+
+\textbf{Shape.}
+The constant run keeps making progress but retains a higher late loss. Linear and cosine descend during their cooldowns. WSD keeps a higher late LR until its final phase, then gains quickly during decay.
+
+\note{Intuition: progress along a valley plus motion across it}{The river-valley picture decomposes parameter motion into useful longitudinal progress and costly transverse oscillation. Cooldown can lower the observed loss by reducing the latter. The following EMA and rewarmup interventions test this interpretation; a schedule plot alone does not establish it.}
+\src{results/p2/final\_results.csv; schedule\_*.json; tune\_linear\_*.json}
+
+\page{PROBLEM 2(b)}{EMA removes much, but not all, of the schedule gap}
+Evaluate $\bar\theta_t=\beta\bar\theta_{t-1}+(1-\beta)\theta_t$ for
+$\beta\in\{0.9,0.99,0.999\}$, without feeding EMA weights back into training.
+Their approximate memory lengths $1/(1-\beta)$ are 10, 100, and 1,000 updates
+(0.66M, 6.55M, and 65.54M token positions).
+\fig{figures/ema_comparison.pdf}{3.3in}{Raw and best tested final-EMA choice per schedule; regret is relative to linear raw at the same tokens. The loss panel zooms to NLL 2.88--4.1.}
+<<EMATABLE>>
+
+\textbf{Empirical answer.}
+EMA 0.999 improves constant LR by 0.12741 NLL, from 3.10062 to 2.97321.
+The raw four-schedule spread is 0.17270; choosing the best tested EMA for each leaves 0.04527, a reduction of approximately 74\%. This is post-hoc validation selection, not a held-out estimate of the gain.
+
+The cooled runs get almost no improvement from short EMA. Long EMA can hurt: linear's 0.999 EMA reaches 2.93195 rather than 2.92792, and WSD's reaches 2.94627 rather than 2.93709.
+
+\note{Intuition: a low-pass filter trades variance for lag}{EMA suppresses rapid fluctuations around a slowly moving center. Its large benefit under constant LR supports a recoverable oscillation component. During cooldown, however, current weights can already be better than older iterates, so a long-memory average lags behind.}
+\textbf{What remains unexplained.}
+EMA does not close the entire schedule gap. It cannot reproduce the different parameter trajectory and optimizer-state evolution induced by changing LR. Test more EMA timescales and independent seeds before treating the remaining 0.0453 as a universal irreducible gap.
+\src{results/p2/summary.json; schedule\_*.json}
+
+\page{PROBLEM 2(c)}{Dip the LR, then rewarm: does the gain persist?}
+\textbf{Intervention.}
+All arms use WSD with the same final cooldown. Short dips run from 40\% to 50\% of training, with the bottom at 45\%; long dips run from 30\% to 60\%, also bottoming at 45\%. The LR floor is 10\% (deep) or 50\% (shallow) of the underlying schedule. Weights and optimizer state are never reset.
+\fig{../results/p2/rewarm.pdf}{3.65in}{Applied schedules and validation regret relative to the unmodified WSD control. Negative regret means the intervention is better at the same tokens.}
+<<DIPTABLE>>
+
+\textbf{Empirical answer.}
+Deep dips produce larger immediate gains than shallow dips. The best observed improvement is $-0.13758$ for the deep long dip, yet its final regret is $+0.01309$. Both long dips are already worse at the first evaluation after rewarm. Short dips return close to the control, with final regrets $+0.00027$ and $+0.00373$. No tested dip retains a final advantage.
+
+\note{Intuition: lowering the waterline is not necessarily moving downstream}{A dip can temporarily reduce transverse motion and reveal a lower-loss center. Rewarming restores that motion, so the apparent gain can disappear. A long dip may also sacrifice progress that the high-LR control makes, leaving a persistent deficit after both cool down. This is an interpretation of the paired intervention, not a direct decomposition measurement.}
+\textbf{Prediction limits.}
+Depth predicts the gain's rough ordering; duration predicts how long the intervention lasts and, here, the size of the later cost. Exact regret depends on curvature, gradient noise, and optimizer memory. Four settings do not identify a quantitative duration/magnitude law; sweep dip duration at fixed depth and log these quantities to test one.
+\src{results/p2/dip\_*.json; summary.json}
+
+\page{PROBLEM 2(d)}{Schedules for an unknown stopping time}
+\textbf{Fixed policies.}
+Inverse-square-root uses $\alpha_{\max}=0.003$ and warmup $w=94$ updates:
+$\alpha_t=\alpha_{\max}\min(t/w,\sqrt{w/t})$.
+SGDR uses the same warmup, peak 0.003, floor 0.0003, and a 2,000-update cosine cycle. Only LR restarts. Neither policy is changed for the three stopping budgets, and neither gets a budget-specific cooldown.
+\fig{../results/p2/horizon_free.pdf}{3.35in}{Matched-budget losses, regrets, and fixed horizon-free schedules. References are selected from the tested budget-specific schedules and linear LR variants.}
+<<BUDGETTABLE>>
+
+\textbf{Empirical answer.}
+Inverse-square-root beats the tested SGDR policy at all three stops, but both trail the best budget-specific run. Inverse-square-root's final loss is 3.02140; SGDR's is 3.03635, against 2.92792 for linear. At the shorter budgets, WSD is the best reference, rather than the full-budget linear winner.
+
+\note{Intuition: readiness to stop has a price}{A fixed schedule cannot place its final low-LR phase immediately before every possible stop. Inverse-square-root gives gradual, predictable cooling. Restarts deliberately raise the LR again, so the quality of a stopped checkpoint depends on cycle phase. The tested stops are not cycle minima, which matters when interpreting SGDR's regret.}
+\textbf{Usability and limits.}
+These are usable policies when the horizon is unknown, but the measured regret is material in this setup. The comparison supports inverse-square-root over this particular restart configuration; it does not establish that all restart schedules are inferior. Tune $w$, $T$, LR bounds, and evaluation-only EMA without using the eventual stopping budget. If a stop becomes predictable, a short final cooldown is a different, potentially useful policy to test.
+\src{results/p2/horizon\_*.json; budget\_*.json; summary.json}
+
+\page{PROBLEM 3(a)(i--ii)}{Full-batch training adapts its sharpness}
+\textbf{Setup and prediction.}
+Plain GD, no momentum/decay/clipping, first 32 sequences, $16\times$ embedding initialization, 1,500 updates. At $\eta=0.01$, the fixed-quadratic threshold is $2/\eta=200$. Halving LR at update 750 predicts room for $\lam$ to rise toward 400; doubling predicts pressure to fall toward 100.
+\fig{figures/full_batch.pdf}{4.35in}{Raw sharpness, sharpness versus training loss, normalized stiffness, and training loss. Measurements refer to parameters before the indicated update; dashed curvature lines are $2/\eta$.}
+\begin{center}\small
+\begin{tabular}{lrrrr}\toprule
+Recipe & Late median $\lam$ & Late $\eta\lam/2$ & Final train NLL & Final val. NLL\\\midrule
+Fixed 0.01 & 247.17 & 1.236 & 1.20760 & 8.05343\\
+Halve at 750 & 448.42 & 1.121 & 2.26394 & 8.01299\\
+Double at 750 & 122.87 & 1.229 & 0.33663 & 8.15161\\\bottomrule
+\end{tabular}\end{center}
+\textbf{(i) Answer.}
+Sharpness rises from 22.33 and settles above the nominal boundary while loss decreases over the longer trajectory. This qualitatively resembles Cohen et al.'s edge-of-stability plots [1], rather than fixed-quadratic convergence strictly below 200.
+
+\textbf{(ii) Answer.}
+The predicted directions hold. Before the switch, median curvature is about 266--268. The responses are not symmetric in magnitude or time: at update 800 the half-LR run is at 330.6 and the double-LR run at 178.0; their late medians do not exactly equal 400 and 100. Late medians use probes from update 1,000 onward with residual $\leq0.1$.
+\note{Mental model}{The optimizer selects regions of a changing landscape. Smaller steps can permit \emph{sharper} regions. The tiny-data training gains here coexist with validation near 8: fitting and generalization remain separate.}
+
+\page{PROBLEM 3(b)}{Minibatch AdamW is not pinned to the classic edge}
+\textbf{Setup.}
+The minibatch baseline uses LR 0.003 after approximately 93 warmup updates, batch 64, and 3,000 updates (196.608M token positions). AdamW retains the standard $\beta_1=0.9,\beta_2=0.95$, weight decay 0.1, and clipping at 1. Curvature is measured on the fixed 64-row held-out probe.
+
+For $D=\sqrt{\hat v}+\epsilon$, the relevant comparison is
+\[
+ \lpre=\lambda_{\max}(D^{-1/2}HD^{-1/2}),\qquad
+ \eta\lpre\ \text{versus}\ \frac{2(1+\beta_1)}{1-\beta_1}=38.
+\]
+\fig{figures/mini_baseline.pdf}{3.6in}{Left: the requested preconditioned stiffness, warmup excluded, on a log axis with the threshold marked. Right: training and validation loss; early high losses are outside the displayed range.}
+
+\textbf{Empirical answer.}
+The baseline's post-warmup median $\eta\lpre/38$ is \textbf{0.769}, equivalent to $\eta\lpre\approx29.23$. All 25 measured post-warmup eigenpairs have residual at most 0.1 (maximum 0.0891). Validation reaches 3.23753.
+
+Thus this baseline operates on the same broad stiffness scale as the classical edge, but the evidence does not support saying it stays exactly at 38. The minibatch result is less clean than the full-batch diagnostic.
+
+\note{Intuition: measure stiffness in the optimizer's units}{Adam takes different effective steps in different coordinates. Raw $\lam$ alone misses this. Preconditioning supplies the appropriate local ruler, and multiplication by LR makes the diagnostic dimensionless. Even then, the classical threshold assumes a frozen quadratic and preconditioner.}
+\textbf{Why the analogy has limits.}
+The held-out Hessian differs from the current minibatch Hessian; moments and curvature change over time; clipping alters large updates; and the network is nonlinear. A ratio above one need not imply divergence, and a ratio below one does not certify good validation or fast learning. The adaptive-edge literature also emphasizes batch-size dependence [2].
+\src{results/p3/mini\_base.json; summary.json}
+
+\page{PROBLEM 3(c), TRENDS}{Which knobs move the stability diagnostic?}
+\textbf{Sweep.}
+Eighteen one-variable changes: LR $\{.001,.006,.01\}$; batch $\{16,128,256\}$;
+$\beta_1\in\{0,.5,.99\}$; $\beta_2\in\{.9,.99,.999\}$; weight decay $\{0,.01,1\}$; embedding scale $\{.25,4,16\}$.
+The baseline is shown in black. Token budgets are approximately matched; changing batch changes the number of updates and warmup updates.
+\fig{../results/p3/hyperparameter_traces.pdf}{4.5in}{Every panel changes one knob. Vertical axis is $r=\eta\lpre/[2(1+\beta_1)/(1-\beta_1)]$, on a log scale; the dotted line is $r=1$. Warmup is omitted.}
+
+\textbf{LR and batch.}
+Increasing LR from 0.001 to 0.01 raises median $r$ from 0.698 to 0.917, but the best of the tested LR values is the baseline 0.003. Increasing batch from 16 to 64, 128, and 256 raises median $r$ from 0.284 to 0.769, 1.048, and 1.228. The larger batches approach or exceed the nominal edge, but batch 256 has worse validation than batch 64.
+
+\textbf{Momentum.}
+Changing $\beta_1$ changes both the dynamics and the comparison boundary: the thresholds are 2, 6, 38, and 398 for $\beta_1=0,.5,.9,.99$. Low-$\beta_1$ runs exceed their nominal threshold by large factors without nonfinite losses; $\beta_1=.99$ has low normalized stiffness but very poor final NLL, 5.34724.
+
+\note{Intuition: proximity to the edge is an outcome}{Do not tune a model simply to make this ratio one. The knobs change noise, memory, step sizes, and optimization progress at the same time. The ratio helps explain the trajectory; validation and compute determine whether the trajectory is useful.}
+\src{results/p3/mini\_*.json}
+
+\page{PROBLEM 3(c), RESULTS}{All minibatch settings and practical conclusions}
+<<P3TABLE>>
+Here $r=\eta\lpre/[2(1+\beta_1)/(1-\beta_1)]$. Medians omit warmup and use eigenpairs with residual $\leq0.1$. ``Usable probes'' reports how many pass this numerical cutoff; it is not a statistical confidence measure.
+
+\textbf{Weight decay.}
+At this short horizon, decay 0 gives the best measured minibatch validation, \textbf{3.19879}, compared with 3.23753 at baseline decay 0.1. Decay 1 worsens NLL to 3.52063 while moving $r$ toward one. This supports reducing excessive regularization in this recipe, not a universal claim that weight decay is harmful.
+
+\textbf{Second-moment memory and initialization.}
+Across the tested $\beta_2$ values, $r$ remains around 0.745--0.787 and NLL around 3.244--3.256. Embedding-scale changes have similarly modest effects on these post-warmup summaries. They do not reproduce the dramatic behavior of the special 32-sequence full-batch setting merely by enlarging embeddings.
+
+\textbf{What to test next.}
+Jointly retune LR for each batch and momentum value; compare equal-update and equal-token runs; repeat the best decay settings at the full horizon and across seeds. The one-knob sweep identifies sensitivity, but does not establish the best attainable score for each optimizer configuration.
+\note{Usable rule}{Track both a performance axis (validation versus tokens) and a dynamics axis (normalized curvature). A change that improves one can worsen the other; the table provides several direct counterexamples.}
+
+\page{PROBLEM 4(a), FAMILIES}{The sharpest parameter family changes during training}
+\textbf{Measurement.}
+At 13 supplied AdamW checkpoints, estimate global top/bottom eigenpairs, top eigenvalues of the six principal family blocks, and $\mathrm{tr}(H^2)/d$ using eight Hutchinson probes. Family-block eigenvalues describe principal submatrices; they need not equal the global eigenvalue when blocks interact.
+\fig{../results/p4/curvature_and_blocks.pdf}{3.3in}{Left: family and global curvature. Center: squared-curvature energy per parameter. Right: architectural versus matched-size random partitions; block interpretation continues on p.\ 16.}
+
+\textbf{Empirical answer.}
+The embedding block dominates initially: its top eigenvalue is 1,414.30 at initialization and 1,553.92 at step 3. By 10M tokens the head dominates (head 6.139, embedding 2.457), and it remains the sharpest measured family thereafter. At the final checkpoint, global $\lam=5.96731$, head $\lambda_{\max}=5.64160$, attention 1.20791, MLP 0.76399, other norms 0.47458, QK norms 0.05917, and embedding 0.03251.
+
+\textbf{Training trend.}
+Global sharpness first rises slightly, then collapses from approximately 1,572 to 2.195 by 100M tokens, and rises again to 5.967 at 614.4M. Squared-curvature energy per parameter likewise falls from 8.201 at initialization to $1.123\times10^{-6}$ at 100M, then rises to $6.029\times10^{-6}$. The overall trajectory is not monotonic sharpening.
+
+\note{Intuition: identify the source of stiffness}{A single scalar can be dominated by a small part of the model. Initially it reflects embeddings; late it mostly reflects the head. A large maximum eigenvalue does not mean every layer, or a typical parameter direction, is equally stiff.}
+\textbf{Connection to Problem 3.}
+This is the standard AdamW recipe and a held-out probe, not the enlarged-embedding, tiny-data plain-GD experiment. Raw and Adam-preconditioned spectra need not share the same trend. There is no contradiction between early raw-curvature collapse here and progressive sharpening in that controlled setting.
+\src{results/p4/a-adamw-*.json}
+
+\page{PROBLEM 4(a), SPECTRUM}{A narrow bulk, large outliers, and negative curvature}
+\textbf{Measurement.}
+Four independent 96-step Lanczos runs estimate spectral density at initialization, 10M, 100M, and 614M tokens. Ritz values receive their spectral weights; they are not plotted as an unweighted histogram. Smoothing and finite iteration count limit bulk resolution.
+\fig{../results/p4/spectrum.pdf}{3.6in}{Weighted Lanczos density: full range with a symmetric-log horizontal axis, and a fixed near-zero zoom. Density has a log vertical axis; far-tail peaks can have very small mass.}
+<<SPECTRUMTABLE>>
+
+\textbf{Empirical answer.}
+The spectrum combines a dense near-zero bulk with far more extreme, low-mass eigenvalues. Large positive and negative eigenvalues occur at initialization. Training reduces both greatly, but the final Hessian is still indefinite: $\lambda_{\min}=-0.08024$ while $\lam=5.96731$. The final top and bottom residuals are small enough to distinguish the observed negative eigenvalue from a mere sign error.
+
+\note{Intuition: most directions are soft, a few constrain the step}{A thin set of stiff directions can determine the LR tolerance while most parameter-space directions remain comparatively flat. The maximum, bulk, and squared trace answer different questions: worst local stiffness, typical curvature distribution, and total curvature energy.}
+\textbf{What negative curvature does and does not establish.}
+A negative eigenvalue gives a locally concave direction on this probe. It does not establish a stationary saddle: the gradient need not vanish, and training uses a different stochastic loss. Nor does a tiny negative tail necessarily obstruct useful learning.
+
+\textbf{Numerical caution.}
+The smoothed density is a qualitative spectral estimate. Do not infer an exact fraction of negative eigenvalues or exact rank from a 96-step approximation. Extremal eigenpair estimates and their residuals provide a separate check on the tails.
+\src{results/p4/a-adamw-0.json; a-adamw-153.json; a-adamw-1526.json; a-adamw-9375.json}
+
+\page{PROBLEM 4(a), BLOCKS AND DEPTH}{Architecture explains coupling beyond block size}
+\textbf{Estimator.}
+For signs supported on source block $b$,
+$\mathbb E\|(Hz)_c\|^2=\|H_{cb}\|_F^2$.
+Four probes per source block estimate within- and between-block energy. Compare actual families/layers with a random partition of exactly the same block cardinalities.
+\fig{../results/p4/layer_structure.pdf}{3.7in}{Final-checkpoint layer interactions and within-layer energy per parameter. Off-diagonal heatmap entries represent coupling; depth bars normalize for parameter count.}
+\begin{center}\small
+\begin{tabular}{lrrr}\toprule
+Partition at 614.4M & Within blocks & Between blocks & Random within\\\midrule
+Parameter family & $71.5\%\pm2.5\%$ & $28.5\%$ & $58.2\%\pm2.0\%$\\
+Layer & $65.2\%\pm3.1\%$ & $34.8\%$ & $27.3\%\pm0.7\%$\\\bottomrule
+\end{tabular}\end{center}
+
+\textbf{Empirical answer.}
+The Hessian is more block-diagonal under architectural groupings than under the matched random partitions, especially by layer. Yet roughly one-third of its final energy still lies between layers. A block-diagonal approximation captures structure but omits substantial interactions. Error bars above are probe standard errors.
+
+\textbf{Does curvature grow with depth?}
+The final within-layer energy per parameter does \emph{not} increase monotonically with depth. Among transformer layers it peaks at layer 2 (zero indexed); layer 7 is lower. All eight transformer blocks have the same parameter count, so this peak is not explained by larger block size. The output head is separately dominant in total within-block energy.
+
+\note{Intuition: use a size-matched null}{A large within-block fraction can occur simply because one block contains many parameters. The random partition asks how much additional structure the architectural grouping explains. Curvature coupling is stronger evidence of dependency when it exceeds that size effect.}
+\textbf{Limit.}
+The depth statistic is block Frobenius energy per parameter, not a directly measured top eigenvalue for each layer. The evidence supports the stated energy trend, not a claim that every definition of layer sharpness has the same ordering.
+\src{results/p4/a-adamw-*.json: energy, random\_energy, names, sizes}
+
+\page{PROBLEM 4(b), STARTING POINT}{Change sharpness without changing predictions}
+\textbf{Exact symmetry.}
+Write final logits as $z=W\,\mathrm{diag}(\gamma)\,\widehat h$, where $\gamma$ is the final RMSNorm gain and $W$ is the untied head. Replace
+\[
+ \gamma'=c\gamma,\qquad W'=W/c .
+\]
+Then $z'=z$ for every input. This scales the gain after normalization, so it does not rely on ignoring the RMSNorm epsilon.
+\fig{figures/manual.pdf}{2.9in}{All four manual rescalings have the same measured validation loss. Global curvature grows dramatically with positive scale.}
+<<MANUALTABLE>>
+
+\textbf{Empirical answer.}
+Every scale has validation loss \textbf{2.925496}, inside the assignment's target range. The maximum measured all-vocabulary logit change on the 64-row probe is zero for these power-of-two scales. Scale 4 increases global sharpness by \textbf{15.17$\times$}; scale 16 increases it by \textbf{242.07$\times$}. Both comfortably exceed the required factor of two.
+
+\textbf{Why the affected blocks behave this way.}
+At the transformed point, the head Hessian block scales as $c^2$, and the final-norm block scales as $c^{-2}$. The numbers verify both rules: the head rises from 5.642 to 90.266 at $c=4$, while the norm falls from 0.29940 to 0.01871. At $c=.25$, head curvature shrinks but norm curvature grows, leaving global sharpness near its original scale.
+
+\note{Intuition: sharpness uses a ruler}{The predictions have not changed; the parameter-space geometry has. Raw Euclidean sharpness is therefore not an invariant measure of generalization. Compare it only after specifying the parameterization, scales, probe, and optimizer geometry. This exemplifies the coordinate-dependence concern in Dinh et al.\ [3].}
+\src{results/p4/b-rescale-*.json}
+
+\page{PROBLEM 4(b), TRAINING INTERVENTION}{Encode the coordinate change in the training recipe}
+\textbf{Intervention.}
+Train four complete models with the output head stored as $\theta=W/g$ and the forward pass using $W=g\theta$, for gains $g\in\{.25,1,4,16\}$.
+The custom AdamW converts gradients to physical-weight units before clipping and applies moments, weight decay, and updates in physical $W$ coordinates, then stores $\theta$ again. The seed is reset before initialization so constructing the custom head does not shift the initialization RNG.
+\fig{figures/trained.pdf}{2.9in}{Left: completed final Hessian probes only; missing points are pending. Right: all four completed training validation scores. The green band is the strict target interval.}
+<<TRAINEDTABLE>>
+
+\textbf{Empirical answer.} <<TRAININGSTATUS>>
+
+The gain-0.25 model has validation 2.924887, slightly \emph{below} the requested interval, so it does not meet that literal interval criterion even though its loss is better. It also reduces global sharpness to 1.656. Avoid rounding this score to 2.925 and incorrectly marking it in range.
+
+\textbf{Rationale.}
+For the linear map $W=g\theta$, the head block satisfies $H_{\theta\theta}=g^2H_{WW}$ at a fixed physical model. This predicts strong sharpening at large gains. The intervention changes coordinates throughout training rather than applying a final manual rescale.
+
+\note{Interpretation and limitation}{This is a controlled code-level coordinate intervention, not an optimizer improvement. In exact arithmetic it preserves the physical update. The actual GPU runs are nondeterministic and finish at slightly different validation losses, so exact trajectory identity should not be claimed from the full runs. A small CPU equivalence test passed; the manual rescaling experiment provides the exact measured prediction-preservation control.}
+\textbf{Comparison rule.}
+A useful sharpness comparison must fix the parameter ruler or report the transformation. A gain-induced factor of two is not evidence for twice the overfitting, twice the difficulty, or a better training algorithm.
+\src{results/p4/coordinate\_gain\_*.json; b-trained-coordinate\_gain\_*.json}
+
+\page{PROBLEM 4(c)}{Top eigendirections: stiffness or useful progress?}
+\textbf{Starting comparison.}
+The specified SGDM checkpoint is at step 1,526 (100M tokens), with momentum reset to zero. Continue 300 steps using the same batch sequence and schedule:
+$g$, $UU^\top g$, or $(I-UU^\top)g$, where $U$ spans the current top-$k$ Hessian eigenvectors. The baseline uses $k=10$ and refresh every 25 updates. A second set uses $k=20$ and refresh every 50 updates.
+
+<<SUBSPACERESULTS>>
+<<SUBSPACEFIG>>
+
+\textbf{Diagnostics and threshold.}
+Record training/64-row validation losses, $\|U^\top g\|^2/\|g\|^2$ for minibatch and probe gradients, basis overlap after refresh, and $\lam$ relative to
+\[
+ \frac{2(1+\beta)}{\eta_t}=\frac{3.8}{\eta_t}\quad(\beta=0.9).
+\]
+This heavy-ball convention uses an unnormalized momentum sum; it is distinct from Adam's threshold $38/\eta$.
+
+\textbf{Answer supported by this snapshot.} <<SUBSPACESTATUS>>
+
+\textbf{Mental model to test.}
+An eigendirection describes local stiffness, whereas a gradient component describes current descent pressure. Large gradient energy in a stiff subspace can reflect oscillation rather than most of the useful long-term progress. Conversely, removing a component can harm learning even if it contains little energy. These are hypotheses for this transformer, not completed confirmations of Gur-Ari et al.\ [4].
+
+\textbf{Important controls.}
+The code projects the \emph{gradient before momentum accumulation}; it does not reproject the entire accumulated momentum at every refresh. A stale basis, changing eigendirections, clipping, and minibatch/probe mismatch can all affect the result. The second sweep changes $k$ and refresh together, so it cannot isolate either cause. Follow up with one-at-a-time $k$, refresh, and LR sweeps, and compare progress per token and per wall-clock second, including eigensolver cost.
+\src{results/p34\_jobs.json; hessian\_measure.py: continue\_projected}
+
+\page{SYNTHESIS, LIMITS, AND REFERENCES}{Mental models to carry into the next experiment}
+\begin{enumerate}[leftmargin=1.4em,itemsep=8pt]
+\item \textbf{Averaging requires a compatible representation.}
+Prediction ensembles hedge output errors; weight averages require a safe parameter-space path.
+Shared prefixes made every tested $x\geq250$ cell averageable, but equal endpoint quality alone would not have established that.
+\item \textbf{Separate progress from oscillation.}
+Cooldown and EMA can reveal a better center without proving that learning moved farther along a useful direction.
+Constant-LR EMA recovered most of its final deficit; rewarming erased the temporary dip gains.
+\item \textbf{Think in effective step times curvature.}
+For plain GD use $\eta\lam$; for Adam use the preconditioned version and the appropriate momentum threshold.
+The network can move to sharper regions after LR falls.
+\item \textbf{The edge is a diagnostic, not a training objective.}
+Closer to the nominal edge did not reliably mean better NLL. Batch, momentum, decay, and probe choice all matter.
+Choose hyperparameters for validation versus compute, then use curvature to explain the outcome.
+\item \textbf{A spectrum is richer than its maximum.}
+The final Hessian has a near-zero bulk, stiff positive directions, and negative directions.
+Architectural blocks explain more energy than random blocks, but omit substantial between-block coupling.
+\item \textbf{Ask which ruler produced the number.}
+Identical predictions supported a 242-fold change in global sharpness.
+Parameterization must be controlled before making cross-run generalization claims from $\lam$.
+\end{enumerate}
+
+\textbf{Unresolved empirical questions.}
+Problem 4(c) still needs the continuation outcomes; Problem 4(b)'s training-time factor-of-two claim depends on the completed final probes reported on p.\ 18. Additional seeds, jointly tuned hyperparameters, and longer horizons are needed before generalizing the single-seed rankings. No missing curve has been replaced by a simulated result.
+
+\textbf{Reproducibility.}
+Input measurements are in \texttt{experiments/a3\_optimization/results/p1} through \texttt{p4}.
+The report builder, editable \LaTeX{} template, figures, and SHA-256 input manifest are in \texttt{experiments/a3\_optimization/report}.
+Regenerate from saved data with
+\texttt{python -m experiments.a3\_optimization.report.build\_report}.
+The PDF is a dated snapshot; it does not update itself when remote jobs finish.
+
+\textbf{References and guidance.}\par
+{\small
+Assignment: \emph{CS 312, Assignment 3: Optimization 2}, supplied \texttt{a3\_optimization2.pdf}, Problems 1--4.\par
+[1] Cohen et al. \emph{Gradient Descent on Neural Networks Typically Occurs at the Edge of Stability}.
+\href{https://arxiv.org/abs/2103.00065}{arXiv:2103.00065}.\par
+[2] Cohen et al. \emph{Adaptive Gradient Methods at the Edge of Stability}.
+\href{https://arxiv.org/abs/2207.14484}{arXiv:2207.14484}.\par
+[3] Dinh et al. \emph{Sharp Minima Can Generalize For Deep Nets}.
+\href{https://arxiv.org/abs/1703.04933}{arXiv:1703.04933}.\par
+[4] Gur-Ari, Roberts, and Dyer. \emph{Gradient Descent Happens in a Tiny Subspace}.
+\href{https://arxiv.org/abs/1812.04754}{arXiv:1812.04754}.
+}
+\end{document}

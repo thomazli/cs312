@@ -1,0 +1,64 @@
+A5 capacity study
+
+Scope and order
+1. Reuse the released depth/width grid and dense ladder. Preserve the release
+   timestamp, run IDs, losses, tuning counts and checkpoint checksums.
+2. Pass the 22 dataset-free tests in the pinned Modal image, then eight GPU
+   smoke tests covering low-rank/MoS/CPLM, MoE, quantile routing, sharing switches,
+   annealed noise and scaled long loops.
+3. Train five short SpamLang settings and 99 full-budget configurations:
+   19 readout, 40 MoE, 40 looping. assignment_plan.py records each configuration
+   and its prediction before launch. results/plan.json freezes the submitted plan.
+4. Measure the same held-out positions for head-gradient energy and per-layer
+   routing statistics. Measure looping signals and full-validation loss at
+   additional inference loop counts without retraining.
+5. Rebuild a report with predictions, numerical outcomes, train/validation
+   curves, resource costs, matched controls and quiz reasoning. Missing runs,
+   nonfinite outcomes, infrastructure failures and diagnostic failures stay
+   distinguishable. Do not interpret an incomplete run as a full-budget result.
+
+Run matrix
+Readout: softmax ranks 32/64/128/256; MoS, Sigsoftmax and CPLM at those ranks and
+full width. Reuse full-width ordinary d8. CPLM pointer width remains 512.
+SpamLang: (vocabulary,width)=(256,64),(1024,64),(4096,64),(4096,128),(4096,256).
+MoE: random/frozen/learned/full mixture; unit-combine controls; balancing
+.001/.01/.1; noise .01/.05/.2; normalization; cloned experts; quantile routing;
+controlled compositions; targeted three-rate LR comparisons; seed repeats.
+Original routers: annealed .05/.2 noise with matched constant-noise controls;
+quantile update interpolation at .25/.5 versus the supplied rate 1.
+Looping: four sharing patterns with three-rate tuning; norm/recall controls and
+recall .1/.5/1; core-pass ladder 3/6/9/12/18; scaled shared residual updates;
+four midpoint conversion/reset conditions; central seed repeats.
+
+Execution
+Modal environment: cs312-lizx; training worker cap: 12 H100 containers.
+Remote persistent directory: /root/data/a5-study-v1 on volume-dl_alchemy.
+Checkpoints: /root/data/ckpts/a5-study-*.
+The detached coordinator collects submitted calls and rebuilds the report.
+No W&B credentials are required: exact metrics are logged to durable JSON.
+
+Commands from the repository root
+  .venv/bin/python -m experiments.a5_capacity.run_assignment --collect
+  .venv/bin/python -m experiments.a5_capacity.report_assignment
+
+The first command downloads the current remote snapshot. The second rebuilds
+from local evidence with the latest report code. Training does not require the
+local terminal to remain open. Do not rerun --launch: jobs.json prevents accidental
+duplicate spending. Inspect results/coordinator.json and results/jobs.json for IDs.
+
+Follow-ups
+Inspect any failed required controls before retrying. Extend an LR range only
+when divergence or a boundary optimum changes a central conclusion. Use the
+seed-43 repeats to assess sensitivity; one seed does not establish significance.
+Prefer another checkpoint evaluation to retraining when studying inference loops.
+A fixed 104-job plan is submitted; no automatic unbounded search is performed.
+
+Deliverables
+results/assignment5_report.pdf: 19-page report (maximum 20 allowed).
+results/report.html: readable report and figures.
+results/outcomes.csv: every new run, status, train/validation loss and resource cost.
+results/depth_width.csv: selected released trials, LR counts and compute frontier.
+results/training/*.json: exact configs, histories, failures and diagnostics.
+results/release.json: full published metadata; sources.json: artifact hashes.
+The sample A4 quiz guides the style of reasoning. Its questions are not treated
+as additional training requirements or as an answer key for A5.

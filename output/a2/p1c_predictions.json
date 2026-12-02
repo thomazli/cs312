@@ -1,0 +1,43 @@
+{
+  "target_tokens": 4915200000,
+  "method": "Quadratic in log LR at each budget, followed by log-log least-squares power law",
+  "source_optima": [
+    {
+      "tokens": 153600000,
+      "optimal_lr": 0.002377557516527727
+    },
+    {
+      "tokens": 307200000,
+      "optimal_lr": 0.002978501138506282
+    },
+    {
+      "tokens": 614400000,
+      "optimal_lr": 0.0031920750936311844
+    },
+    {
+      "tokens": 1228800000,
+      "optimal_lr": 0.003878357828151847
+    },
+    {
+      "tokens": 1843200000,
+      "optimal_lr": 0.0034264559283227955
+    },
+    {
+      "tokens": 2457600000,
+      "optimal_lr": 0.0029056927129907503
+    }
+  ],
+  "predictions": {
+    "all_six": {
+      "exponent": 0.09880990832672219,
+      "lr_at_1B": 0.0031856874721549362,
+      "predicted_lr": 0.0037285012208269196
+    },
+    "larger_three": {
+      "exponent": -0.4092766809844679,
+      "lr_at_1B": 0.004271971443413372,
+      "predicted_lr": 0.002226366488234868
+    }
+  },
+  "expectation": "The larger-three prediction may give lower target loss because it follows the recent decreasing LR trend; the three-budget fit also has higher extrapolation uncertainty."
+}

@@ -1,0 +1,68 @@
+{
+  "target_tokens": 4915200000,
+  "predicted_lrs": [
+    0.0037285012208269196,
+    0.002226366488234868
+  ],
+  "jobs": [
+    {
+      "job_index": 0,
+      "modal_call_id": "fc-01M4EH10R0DGK20PX6KR05FQHE",
+      "modal_app_name": "dl_alchemy-20261008-194940",
+      "run_name_suffix": "a2-p1-D4915m",
+      "gpu": "H100",
+      "environment": "cs312-lizx",
+      "detached": true,
+      "max_parallel_runs": 2,
+      "learning_rate": 0.0015,
+      "wandb_run_url": "https://wandb.ai/thomazli/assignments/runs/mupuo03x"
+    },
+    {
+      "job_index": 1,
+      "modal_call_id": "fc-01M4EH10W77X4ANC3CBMP0ZTWJ",
+      "modal_app_name": "dl_alchemy-20261008-194940",
+      "run_name_suffix": "a2-p1-D4915m",
+      "gpu": "H100",
+      "environment": "cs312-lizx",
+      "detached": true,
+      "max_parallel_runs": 2,
+      "learning_rate": 0.003,
+      "wandb_run_url": "https://wandb.ai/thomazli/assignments/runs/cplao1d3"
+    },
+    {
+      "job_index": 2,
+      "modal_call_id": "fc-01M4EH110EYTDMDPFK542X49Z7",
+      "modal_app_name": "dl_alchemy-20261008-194940",
+      "run_name_suffix": "a2-p1-D4915m",
+      "gpu": "H100",
+      "environment": "cs312-lizx",
+      "detached": true,
+      "max_parallel_runs": 2,
+      "learning_rate": 0.006
+    },
+    {
+      "job_index": 3,
+      "modal_call_id": "fc-01M4EH1148HMQ5E42PGGS1RTD8",
+      "modal_app_name": "dl_alchemy-20261008-194940",
+      "run_name_suffix": "a2-p1-D4915m",
+      "gpu": "H100",
+      "environment": "cs312-lizx",
+      "detached": true,
+      "max_parallel_runs": 2,
+      "learning_rate": 0.0037285012208269196
+    },
+    {
+      "job_index": 4,
+      "modal_call_id": "fc-01M4EH117XJJ7PDHCBVE22B7ZT",
+      "modal_app_name": "dl_alchemy-20261008-194940",
+      "run_name_suffix": "a2-p1-D4915m",
+      "gpu": "H100",
+      "environment": "cs312-lizx",
+      "detached": true,
+      "max_parallel_runs": 2,
+      "learning_rate": 0.002226366488234868
+    }
+  ],
+  "modal_app_url": "https://modal.com/apps/cs312-f26/cs312-lizx/ap-vKUjuRAAHKWyl4C310rt2a",
+  "wandb_project_url": "https://wandb.ai/thomazli/assignments"
+}
