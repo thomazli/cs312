@@ -4,6 +4,7 @@ from dataclasses import asdict
 from pathlib import Path
 import json
 import math
+import time
 import numpy as np
 import torch
 from torch.nn import functional as F
@@ -57,6 +58,9 @@ def train(config, *, root=None, output=None, device='cuda'):
     train_rows, val = data(c, root)
     torch.set_num_threads(4)
     model = models.build(c, root).to(device)
+    if c.compile:
+        for block in {id(b): b for b in model.model.layers}.values():
+            block.compile()  # In place: state_dict keys and attributes are unchanged.
     optimizer = optimizers.build(model, c)
     rates = [g['lr'] for g in optimizer.param_groups]
     decay = build_masked_weight_decay_parameter_groups(model, c.wd)[0]['params']
@@ -78,6 +82,8 @@ def train(config, *, root=None, output=None, device='cuda'):
     if (output / 'model.pt').exists():
         raise FileExistsError('Choose a new run name/output directory.')
     history = []
+    probe = train_rows[: min(256, len(train_rows))]  # Fixed training subset for the generalization gap.
+    started = time.time()
     for step in range(total):
         # Native schedule semantics: step0 LR0, common 4,800-sequence warmup.
         if warmup and step < warmup:
@@ -143,6 +149,8 @@ def train(config, *, root=None, output=None, device='cuda'):
                 step=step + 1,
                 epochs=(step + 1) / per_epoch,
                 validation_nll=evaluate(model, val, device=device),
+                train_nll=evaluate(model, probe, device=device),
+                seconds=time.time() - started,
             )
             history.append(point)
             (output / 'history.json').write_text(json.dumps(history, indent=2) + '\n')

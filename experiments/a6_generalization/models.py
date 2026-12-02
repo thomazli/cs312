@@ -18,10 +18,23 @@ def build(config, root=None):
         from experiments.a5_capacity.p4_looping import LoopLM
 
         model = LoopLM(shape, core_size=1, boundary_norm=True, recall=1.0)
+    elif c.architecture == 'moe_small':
+        # P1(d): parameter-matched MoE. Four experts with 1/4-size MLPs store d8's MLP parameters;
+        # top-1 routing activates one quarter of them per token.
+        from dataclasses import replace
+        from experiments.a5_capacity.p3_moe import MoELM
+
+        small = replace(shape, intermediate_size=shape.intermediate_size // 4)
+        model = MoELM(small, router=dict(quantile=True, balance=0.0))
+    elif c.architecture == 'loop2':
+        # P1(d): all eight d8 blocks stored; the six middle blocks run twice (14 applications).
+        from experiments.a5_capacity.p4_looping import LoopLM
+
+        model = LoopLM(shape, passes=2, core_size=6, boundary_norm=True, recall=1.0)
     elif c.architecture == 'dense':
         model = AutoregressiveLM(shape)
     else:
-        raise ValueError('Use dense/moe/loop, or add your own architecture here.')
+        raise ValueError('Use dense/moe/moe_small/loop/loop2, or add your own architecture here.')
     torch.manual_seed(c.seed)
     initialize_model(model)
     if hasattr(model, 'post_initialize'):

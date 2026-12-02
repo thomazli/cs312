@@ -53,6 +53,8 @@ class Config:
     depth: int = 8
     width: int = 512
     context: int = 1024
+    compile: bool = False  # Compile each transformer block in place (speed only).
+    adam_lr: float = 0.003  # Muon only: AdamW rate for embeddings/head/norms.
 
 
 def reference(path, root=None):
